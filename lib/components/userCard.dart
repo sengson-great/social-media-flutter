@@ -12,6 +12,64 @@ class UserCard extends StatefulWidget {
 
 class _UserCardState extends State<UserCard> {
   bool isLiked = false;
+
+  void _showComments(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+            child: Container(
+              height: MediaQuery.of(context).size.height * 0.75,
+              color: Colors.white,
+              child: Stack(
+                children: [
+                  ListView(
+                    padding: EdgeInsets.all(16.0),
+                    children: []
+                  ),
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 8.0),
+                      color: Colors.white,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              decoration: InputDecoration(
+                                hintText: 'Add a comment...',
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(30.0),
+                                  borderSide: BorderSide.none,
+                                ),
+                                filled: true,
+                                fillColor: Colors.grey[200],
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(Icons.send, color: Colors.blue),
+                            onPressed: () {
+                              // Handle sending comment
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            ),
+          ),
+        );
+      },
+    );
+  }
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -84,12 +142,15 @@ class _UserCardState extends State<UserCard> {
                   ],
                 ),
               ),
-              Row(
-                children: [
-                  Icon(Icons.comment, color: Colors.grey),
-                  SizedBox(width: 5),
-                  Text(widget.user.comments.toString()),
-                ],
+              TextButton(
+                onPressed: () => _showComments(context),
+                child: Row(
+                  children: [
+                    Icon(Icons.comment, color: Colors.grey),
+                    SizedBox(width: 5),
+                    Text(widget.user.comments.toString()),
+                  ],
+                ),
               ),
               Row(
                 children: [

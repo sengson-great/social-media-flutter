@@ -34,12 +34,12 @@ dependencies:
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
-  firebase_core: ^3.15.2
-  firebase_auth: ^5.7.0
-  cloud_firestore: ^5.6.12
+  firebase_core: ^4.2.0
+  firebase_auth: ^6.1.1
+  cloud_firestore: ^6.0.3
   image_picker: ^1.1.2
-  permission_handler: ^11.3.1
-  firebase_storage: ^12.4.10
+  permission_handler: ^11.4.0
+  firebase_storage: ^13.0.3
 
 dev_dependencies:
   flutter_test:
@@ -67,6 +67,7 @@ flutter:
   assets:
     - assets/default_background.jpg
     - assets/default_profile.png
+    - assets/logo.png
 
 
   # An image asset can refer to one or more resolution-specific "variants", see

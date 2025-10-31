@@ -1,76 +1,70 @@
+import 'dart:convert';
 import 'dart:io';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'dart:ui';
 import 'package:image_picker/image_picker.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:flutter/cupertino.dart';
 
 class ImageService {
-  static final _picker = ImagePicker();
-  static final _storage = FirebaseStorage.instance;
+  static final ImagePicker _picker = ImagePicker();
 
   static Future<File?> pickImage() async {
     try {
-      if (!await _requestPermissions()) {
-        print('Permissions denied');
-        return null;
-      }
-      final pickedFile = await _picker.pickImage(
+      final XFile? image = await _picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1080,
-        maxHeight: 1080,
-        imageQuality: 85,
+        maxWidth: 800,  // Optimize for Firestore size limits
+        maxHeight: 800,
+        imageQuality: 70, // Balance between quality and size
       );
-      if (pickedFile == null) {
-        print('No image selected');
-        return null;
-      }
-      return File(pickedFile.path);
+      return image != null ? File(image.path) : null;
     } catch (e) {
-      print('Image picker error: $e');
+      print('Error picking image: $e');
       return null;
     }
   }
 
-
-  static Future<bool> _requestPermissions() async {
-    if (Platform.isAndroid) {
-      // For Android 13+ (API 33+), prioritize READ_MEDIA_IMAGES
-      if (await Permission.photos.isDenied) {
-        await Permission.photos.request();
-      }
-      // Fallback for older Android versions
-      if (await Permission.storage.isDenied) {
-        await Permission.storage.request();
-      }
-      if (await Permission.photos.isPermanentlyDenied || await Permission.storage.isPermanentlyDenied) {
-        await openAppSettings();
-        return false;
-      }
-      return await Permission.photos.isGranted || await Permission.storage.isGranted;
-    } else if (Platform.isIOS) {
-      if (await Permission.photos.isDenied) {
-        await Permission.photos.request();
-      }
-      if (await Permission.photos.isPermanentlyDenied) {
-        await openAppSettings();
-        return false;
-      }
-      return await Permission.photos.isGranted;
-    }
-    return false;
-  }
-
-  static Future<String?> uploadImage({
-    required File image,
-    required String userId,
-    required String type,
-  }) async {
+  static Future<String?> fileToBase64(File image) async {
     try {
-      final ref = _storage.ref().child('users/$userId/$type-${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await ref.putFile(image);
-      return await ref.getDownloadURL();
+      final bytes = await image.readAsBytes();
+
+      // Check file size (Firestore document limit is 1MB)
+      if (bytes.length > 900 * 1024) { // Leave room for other fields
+        throw Exception('Image too large for Firestore. Please choose a smaller image.');
+      }
+
+      final base64String = base64Encode(bytes);
+      return base64String; // Store without prefix to save space
     } catch (e) {
-      print('Upload error: $e');
+      print('Error converting image to Base64: $e');
       return null;
     }
+  }
+
+  static Image? base64ToImage(String? base64String) {
+    if (base64String == null || base64String.isEmpty) return null;
+
+    try {
+      final bytes = base64Decode(base64String);
+      return Image.memory(bytes, fit: BoxFit.cover);
+    } catch (e) {
+      print('Error converting Base64 to image: $e');
+      return null;
+    }
+  }
+
+  static MemoryImage? base64ToMemoryImage(String? base64String) {
+    if (base64String == null || base64String.isEmpty) return null;
+
+    try {
+      final bytes = base64Decode(base64String);
+      return MemoryImage(bytes);
+    } catch (e) {
+      print('Error converting Base64 to MemoryImage: $e');
+      return null;
+    }
+  }
+
+  // Get image size in KB for debugging
+  static double getBase64SizeKB(String base64String) {
+    return base64String.length / 1024;
   }
 }

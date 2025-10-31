@@ -44,7 +44,7 @@ class _LoginPageState extends State<LoginPage> {
       await Navigator.pushReplacement(
         context,
       MaterialPageRoute(
-          builder: (context) => const Home(), // Replace with your home page
+          builder: (context) => const MainPage(), // Replace with your home page
         ));
 
       // Login successful - navigation handled by auth state listener
@@ -106,7 +106,11 @@ class _LoginPageState extends State<LoginPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const FlutterLogo(size: 72),
+                      ClipRRect(
+                          borderRadius: BorderRadius.circular(50),
+                          child: const Image(image: AssetImage('assets/logo.png'),
+                              height: 100
+                          )),
                       const SizedBox(height: 24),
                       const Text(
                         'Welcome Back',

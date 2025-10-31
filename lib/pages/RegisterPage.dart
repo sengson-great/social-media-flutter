@@ -62,7 +62,8 @@ class _RegisterPageState extends State<RegisterPage> {
       final user = UserModel(
         uid: userCredential.user!.uid,
         email: _emailController.text.trim(),
-        firstName: _firstnameController.text.trim() , // You'll need to collect this during registration
+        firstName: _firstnameController.text.trim(),
+        lastName: _lastnameController.text.trim(),
       );
 
       await UserRepository().createUser(user);
@@ -70,7 +71,7 @@ class _RegisterPageState extends State<RegisterPage> {
       if (mounted) {
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (context) => const Home()),
+          MaterialPageRoute(builder: (context) => const MainPage()),
         );
       }
 
@@ -145,7 +146,15 @@ class _RegisterPageState extends State<RegisterPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const FlutterLogo(size: 72),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(50),
+                          child: Image.asset(
+                            'assets/logo.png',
+                            width: 100,
+                            height: 100,
+                            fit: BoxFit.cover,
+                          )
+                      ),
                       const SizedBox(height: 24),
                       const Text(
                         'Create Account',

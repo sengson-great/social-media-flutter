@@ -5,7 +5,7 @@ class UserModel {
   final String? lastName;
   final String? bio;
   final String? photoUrl;
-  final String? backgroundUrl; // Add this line
+  final String? backgroundUrl;
   final int? followers;
   final int? following;
   final int? posts;
@@ -17,35 +17,37 @@ class UserModel {
     this.lastName,
     this.bio,
     this.photoUrl,
-    this.backgroundUrl, // Add this line
+    this.backgroundUrl,
     this.followers = 0,
     this.following = 0,
     this.posts = 0,
   });
 
-  factory UserModel.fromMap(Map<String, dynamic> data, String id) {
+  // Updated with proper null handling for uid
+  factory UserModel.fromMap(Map<String, dynamic> data) {
     return UserModel(
-      uid: id,
-      email: data['email'],
-      firstName: data['firstName'],
-      lastName: data['lastName'],
-      bio: data['bio'],
-      photoUrl: data['photoUrl'],
-      backgroundUrl: data['backgroundUrl'], // Add this line
-      followers: data['followers'] ?? 0,
-      following: data['following'] ?? 0,
-      posts: data['posts'] ?? 0,
+      uid: data['uid']?.toString() ?? '',
+      email: data['email']?.toString(),
+      firstName: data['firstName']?.toString(),
+      lastName: data['lastName']?.toString(),
+      bio: data['bio']?.toString(),
+      photoUrl: data['photoUrl']?.toString(),
+      backgroundUrl: data['backgroundUrl']?.toString(),
+      followers: (data['followers'] as num?)?.toInt() ?? 0,
+      following: (data['following'] as num?)?.toInt() ?? 0,
+      posts: (data['posts'] as num?)?.toInt() ?? 0,
     );
   }
 
   Map<String, dynamic> toMap() {
     return {
+      'uid': uid,
       'email': email,
       'firstName': firstName,
       'lastName': lastName,
       'bio': bio,
       'photoUrl': photoUrl,
-      'backgroundUrl': backgroundUrl, // Add this line
+      'backgroundUrl': backgroundUrl,
       'followers': followers,
       'following': following,
       'posts': posts,
@@ -53,24 +55,25 @@ class UserModel {
   }
 
   UserModel copyWith({
+    String? uid,
     String? email,
     String? firstName,
     String? lastName,
     String? bio,
     String? photoUrl,
-    String? backgroundUrl, // Add this line
+    String? backgroundUrl,
     int? followers,
     int? following,
     int? posts,
   }) {
     return UserModel(
-      uid: uid,
+      uid: uid ?? this.uid,
       email: email ?? this.email,
       firstName: firstName ?? this.firstName,
       lastName: lastName ?? this.lastName,
       bio: bio ?? this.bio,
       photoUrl: photoUrl ?? this.photoUrl,
-      backgroundUrl: backgroundUrl ?? this.backgroundUrl, // Add this line
+      backgroundUrl: backgroundUrl ?? this.backgroundUrl,
       followers: followers ?? this.followers,
       following: following ?? this.following,
       posts: posts ?? this.posts,

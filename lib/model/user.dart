@@ -8,6 +8,8 @@ class User{
   int comments;
   int shares;
 
+  var commentList;
+
   User({
     required this.id,
     required this.name,

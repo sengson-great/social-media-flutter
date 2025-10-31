@@ -1,5 +1,3 @@
-
-
 import 'package:socialmedia/model/user.dart';
 
 class AllUsers {

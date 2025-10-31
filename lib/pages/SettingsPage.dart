@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'LoginPage.dart';
+
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
@@ -26,30 +28,42 @@ class SettingsPage extends StatelessWidget {
               leading: Icon(Icons.account_circle),
               title: Text('Profile'),
               onTap: () {
-                Navigator.pushNamed(context, '/profile');
+                Navigator.pop(context);
+                DefaultTabController.of(context).animateTo(1);
               },
             ),
             ListTile(
               leading: Icon(Icons.notifications),
               title: Text('Notifications'),
               onTap: () {
-                Navigator.pushNamed(context, '/notifications');
+
               },
             ),
             ListTile(
               leading: Icon(Icons.security),
               title: Text('Security'),
               onTap: () {
-                Navigator.pushNamed(context, '/security');
+
               },
             ),
             ListTile(
               leading: Icon(Icons.help),
               title: Text('Help'),
               onTap: () {
-                Navigator.pushNamed(context, '/help');
+
               },
             ),
+            ListTile(
+              leading: Icon(Icons.logout),
+              title: Text('Logout'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (context) => LoginPage()),
+                );
+              },
+            )
           ],
         ),
       ),
