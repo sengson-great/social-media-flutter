@@ -1,205 +1,261 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:socialmedia/pages/LoginPage.dart';
-import 'package:socialmedia/pages/SearchPage.dart';
+import 'package:socialmedia/pages/ChatListPage.dart';
+import 'package:socialmedia/components/notification_badge.dart';
 import 'HomePage.dart';
-import 'ProfilePage.dart';
+import 'LoginPage.dart';
+import 'MyProfilePage.dart';
+import 'SearchPage.dart';
+import 'package:socialmedia/services/chat_service.dart';
 
-class MainPage extends StatefulWidget {
+class MainPage extends StatelessWidget {
   const MainPage({super.key});
 
   @override
-  State<MainPage> createState() => _MainPageState();
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (snapshot.hasData && snapshot.data != null) {
+          return _LoggedInTabMainPage(user: snapshot.data!);
+        }
+
+        return LoginPage();
+      },
+    );
+  }
 }
 
-class _MainPageState extends State<MainPage> {
-  List<Widget> _tabs = []; // Initialize as empty list, not late
+class _LoggedInTabMainPage extends StatefulWidget {
+  final User user;
+
+  const _LoggedInTabMainPage({required this.user});
+
+  @override
+  State<_LoggedInTabMainPage> createState() => _LoggedInTabMainPageState();
+}
+
+class _LoggedInTabMainPageState extends State<_LoggedInTabMainPage> {
+  final ChatService _chatService = ChatService();
+  int _unreadCount = 0;
+  StreamSubscription<int>? _unreadSubscription;
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    _initializeTabs();
+    _setupUnreadCountListener();
+    _loadInitialUnreadCount();
   }
 
-  void _initializeTabs() {
-    final currentUser = FirebaseAuth.instance.currentUser;
-
-    if (currentUser != null) {
-      // User is logged in
-      _tabs = [
-        HomePage(),
-        ProfilePage(userId: currentUser.uid),
-      ];
+  Future<void> _loadInitialUnreadCount() async {
+    try {
+      final count = await _chatService.getTotalUnreadCount();
+      if (mounted) {
+        setState(() {
+          _unreadCount = count;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print('Error loading initial unread count: $e');
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
+  }
+
+  void _setupUnreadCountListener() {
+    _unreadSubscription = _chatService.getTotalUnreadCountStream().listen(
+          (int count) {
+        if (mounted) {
+          setState(() {
+            _unreadCount = count;
+          });
+        }
+      },
+      onError: (error) {
+        print('Error in unread count listener: $error');
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _unreadSubscription?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    // If tabs are still empty, show loading
-    if (_tabs.isEmpty) {
-      return Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-
     return DefaultTabController(
-      length: _tabs.length,
-      child: SafeArea(
-        child: Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            backgroundColor: Colors.purpleAccent,
-            title: Container(
-              height: 40,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          backgroundColor: Colors.purpleAccent,
+          title: Container(
+            height: 40,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: TextField(
+              readOnly: true,
+              decoration: InputDecoration(
+                hintText: 'Search...',
+                border: InputBorder.none,
+                prefixIcon: const Icon(Icons.search),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
               ),
-              child: ElevatedButton(
-                  onPressed: () {
-                    // To navigate to the SearchPage with a fade animation
-                    Navigator.push(
-                      context,
-                      PageRouteBuilder(
-                        pageBuilder: (context, animation, secondaryAnimation) => const Searchpage(),
-                        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-                          // Use a FadeTransition for the animation
-                          return FadeTransition(
-                            opacity: animation,
-                            child: child,
-                          );
-                        },
-                        // You can also control the transition duration
-                        transitionDuration: const Duration(milliseconds: 300),
-                      ),
-                    );
-                  },
-                  child: Row(
-                    children: [
-                      const Icon(Icons.search),
-                      const SizedBox(width: 12),
-                      const Text("Search..."),
-                    ],
-                  )
+              onTap: () {
+                Navigator.push(
+                  context,
+                  PageRouteBuilder(
+                    pageBuilder: (context, animation, secondaryAnimation) => SearchPage(),
+                    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+                      return FadeTransition(opacity: animation, child: child);
+                    },
+                    transitionDuration: const Duration(milliseconds: 300),
+                  ),
+                );
+              },
+            ),
+          ),
+          toolbarHeight: 80,
+          actions: [
+            Builder(
+              builder: (context) => IconButton(
+                onPressed: () => Scaffold.of(context).openDrawer(),
+                icon: const Icon(Icons.menu),
               ),
             ),
-            toolbarHeight: 120,
-            actions: [
-              Builder(
-                builder: (context) => IconButton(
-                    onPressed: () {
-                      Scaffold.of(context).openDrawer();
-                    },
-                    icon: Icon(Icons.menu)
+          ],
+          bottom: TabBar(
+            tabs: [
+              const Tab(icon: Icon(Icons.home), text: 'Home'),
+              const Tab(icon: Icon(Icons.person), text: 'Profile'),
+              Tab(
+                icon: Stack(
+                  children: [
+                    const Icon(Icons.message),
+                    if (_unreadCount > 0)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: NotificationBadge(count: _unreadCount, size: 12),
+                      ),
+                  ],
                 ),
+                text: 'Messages',
               ),
             ],
-            bottom: PreferredSize(
-              preferredSize: Size.fromHeight(36),
-              child: TabBar(
-                labelColor: Colors.white,
-                unselectedLabelColor: Colors.white70,
-                tabs: [
-                  Tab(icon: Icon(Icons.home), text: 'Home'),
-                  Tab(icon: Icon(Icons.person), text: 'Profile'),
-                ],
-              ),
-            ),
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
           ),
-          drawer: Drawer(
-            child: ListView(
-              padding: EdgeInsets.zero,
-              children: [
-                DrawerHeader(
-                  decoration: BoxDecoration(color: Colors.blue),
-                  child: Text(
-                    'Settings',
-                    style: TextStyle(color: Colors.white, fontSize: 24),
-                  ),
-                ),
-                ListTile(
-                  leading: Icon(Icons.account_circle),
-                  title: Text('Profile'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    DefaultTabController.of(context)?.animateTo(1);
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Icons.notifications),
-                  title: Text('Notifications'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Notifications page coming soon!'))
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Icons.security),
-                  title: Text('Security'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Security page coming soon!'))
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Icons.help),
-                  title: Text('Help'),
-                  onTap: () {
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Help page coming soon!'))
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: Icon(Icons.logout),
-                  title: Text('Logout'),
-                  onTap: () {
-                    _signOut(context);
-                  },
-                )
-              ],
-            ),
-          ),
-          body: TabBarView(children: _tabs),
+        ),
+        drawer: _buildDrawer(context),
+        body: TabBarView(
+          children: [
+            HomePage(),
+            MyProfilePage(userId: widget.user.uid),
+            ChatListPage(),
+          ],
         ),
       ),
     );
   }
 
-  Future<void> _signOut(BuildContext context) async {
-    try {
-      await FirebaseAuth.instance.signOut();
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => LoginPage()));
-    } catch (e) {
-      print('Error signing out: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error signing out: $e'))
-      );
-    }
-  }
-}
-
-class SearchWidget extends StatelessWidget {
-  const SearchWidget({
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      decoration: InputDecoration(
-        hintText: 'Search...',
-        border: InputBorder.none,
-        prefixIcon: Icon(Icons.search),
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: 10,
-          vertical: 5,
-        ),
+  Widget _buildDrawer(BuildContext context) {
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          UserAccountsDrawerHeader(
+            decoration: const BoxDecoration(color: Colors.purpleAccent),
+            accountName: Text(
+              widget.user.displayName ?? 'User',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            accountEmail: Text(widget.user.email ?? ''),
+            currentAccountPicture: CircleAvatar(
+              backgroundImage: widget.user.photoURL != null
+                  ? NetworkImage(widget.user.photoURL!)
+                  : null,
+              child: widget.user.photoURL == null
+                  ? const Icon(Icons.person, size: 40)
+                  : null,
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.home),
+            title: const Text('Home'),
+            onTap: () {
+              Navigator.pop(context);
+              DefaultTabController.of(context)?.animateTo(0);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.person),
+            title: const Text('Profile'),
+            onTap: () {
+              Navigator.pop(context);
+              DefaultTabController.of(context)?.animateTo(1);
+            },
+          ),
+          ListTile(
+            leading: Stack(
+              children: [
+                const Icon(Icons.message),
+                if (_unreadCount > 0)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: NotificationBadge(count: _unreadCount, size: 12),
+                  ),
+              ],
+            ),
+            title: Row(
+              children: [
+                const Text('Messages'),
+                const SizedBox(width: 8),
+                if (_unreadCount > 0)
+                  NotificationBadge(count: _unreadCount, size: 20),
+              ],
+            ),
+            onTap: () {
+              Navigator.pop(context);
+              DefaultTabController.of(context)?.animateTo(2);
+            },
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.logout, color: Colors.red),
+            title: const Text('Logout', style: TextStyle(color: Colors.red)),
+            onTap: () async {
+              try {
+                await FirebaseAuth.instance.signOut();
+              } catch (e) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Error signing out: $e')),
+                );
+              }
+            },
+          ),
+        ],
       ),
     );
   }

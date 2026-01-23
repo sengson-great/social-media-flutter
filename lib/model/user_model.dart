@@ -6,9 +6,9 @@ class UserModel {
   final String? bio;
   final String? photoUrl;
   final String? backgroundUrl;
-  final int? followers;
-  final int? following;
-  final int? posts;
+  final int followers;
+  final int following;
+  final int posts;
 
   UserModel({
     required this.uid,
@@ -23,7 +23,6 @@ class UserModel {
     this.posts = 0,
   });
 
-  // Updated with proper null handling for uid
   factory UserModel.fromMap(Map<String, dynamic> data) {
     return UserModel(
       uid: data['uid']?.toString() ?? '',
@@ -33,10 +32,36 @@ class UserModel {
       bio: data['bio']?.toString(),
       photoUrl: data['photoUrl']?.toString(),
       backgroundUrl: data['backgroundUrl']?.toString(),
-      followers: (data['followers'] as num?)?.toInt() ?? 0,
-      following: (data['following'] as num?)?.toInt() ?? 0,
+
+      // Handle both cases: could be number or list
+      followers: _parseFollowerCount(data['followers']),
+      following: _parseFollowerCount(data['following']),
+
       posts: (data['posts'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  // Helper method to parse follower/following count
+  static int _parseFollowerCount(dynamic value) {
+    if (value == null) return 0;
+
+    // If it's already a number
+    if (value is int) return value;
+    if (value is double) return value.toInt();
+
+    // If it's a string that can be parsed as number
+    if (value is String) {
+      final parsed = int.tryParse(value);
+      if (parsed != null) return parsed;
+    }
+
+    // If it's a list, return the length
+    if (value is List<dynamic>) return value.length;
+
+    // Try to cast to num as a last resort
+    if (value is num) return value.toInt();
+
+    return 0;
   }
 
   Map<String, dynamic> toMap() {

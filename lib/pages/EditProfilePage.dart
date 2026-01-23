@@ -1,8 +1,10 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:socialmedia/model/user_model.dart';
-import 'package:socialmedia/model/user_repository.dart';
-import 'package:socialmedia/services/image_service.dart';
+
+import '../model/user_model.dart';
+import '../model/user_repository.dart';
+import '../services/image_service.dart';
+import '../services/storage_service.dart';
 
 class EditProfilePage extends StatefulWidget {
   final UserModel user;
@@ -13,143 +15,389 @@ class EditProfilePage extends StatefulWidget {
 }
 
 class _EditProfilePageState extends State<EditProfilePage> {
-  late TextEditingController _firstNameController;
-  late TextEditingController _lastNameController;
-  late TextEditingController _bioController;
-  final UserRepository _userRepo = UserRepository();
+  late UserModel _editedUser;
+  final UserRepository _userRepository = UserRepository();
+  final TextEditingController _firstNameController = TextEditingController();
+  final TextEditingController _lastNameController = TextEditingController();
+  final TextEditingController _bioController = TextEditingController();
 
-  File? _profileImage;
-  File? _backgroundImage;
-  bool _isLoading = false;
-  double? _profileImageSizeKB;
-  double? _backgroundImageSizeKB;
+  File? _selectedProfileImage;
+  File? _selectedBackgroundImage;
+  bool _isUploading = false;
+  String? _uploadStatus;
+
+  // NEW: Check if existing URLs are actually base64
+  bool _isBase64Profile = false;
+  bool _isBase64Background = false;
 
   @override
   void initState() {
     super.initState();
-    _firstNameController = TextEditingController(text: widget.user.firstName);
-    _lastNameController = TextEditingController(text: widget.user.lastName);
-    _bioController = TextEditingController(text: widget.user.bio ?? '');
+    _editedUser = widget.user;
+    _firstNameController.text = widget.user.firstName ?? '';
+    _lastNameController.text = widget.user.lastName ?? '';
+    _bioController.text = widget.user.bio ?? '';
+
+    // NEW: Check existing image URLs
+    _checkExistingImages();
   }
 
-  @override
-  void dispose() {
-    _firstNameController.dispose();
-    _lastNameController.dispose();
-    _bioController.dispose();
-    super.dispose();
+  // NEW: Check if existing images are base64
+  void _checkExistingImages() {
+    if (_editedUser.photoUrl != null) {
+      _isBase64Profile = StorageService.isBase64Image(_editedUser.photoUrl);
+      if (_isBase64Profile) {
+        print('⚠️ Existing profile image is base64');
+      }
+    }
+
+    if (_editedUser.backgroundUrl != null) {
+      _isBase64Background = StorageService.isBase64Image(_editedUser.backgroundUrl);
+      if (_isBase64Background) {
+        print('⚠️ Existing background image is base64');
+      }
+    }
   }
 
   Future<void> _pickProfileImage() async {
-    final image = await ImageService.pickImage();
-    if (image != null) {
-      // Convert to check size
-      final base64 = await ImageService.fileToBase64(image);
-      if (base64 != null) {
+    if (_isUploading) return;
+
+    try {
+      final image = await ImageService.pickImage();
+      if (image != null && mounted) {
         setState(() {
-          _profileImage = image;
-          _profileImageSizeKB = ImageService.getBase64SizeKB(base64);
+          _selectedProfileImage = image;
+          _isBase64Profile = false; // New image is a file, not base64
         });
       }
+    } catch (e) {
+      print('Error picking profile image: $e');
+      _showError('Failed to pick image: ${e.toString()}');
     }
   }
 
   Future<void> _pickBackgroundImage() async {
-    final image = await ImageService.pickImage();
-    if (image != null) {
-      // Convert to check size
-      final base64 = await ImageService.fileToBase64(image);
-      if (base64 != null) {
+    if (_isUploading) return;
+
+    try {
+      final image = await ImageService.pickImage();
+      if (image != null && mounted) {
         setState(() {
-          _backgroundImage = image;
-          _backgroundImageSizeKB = ImageService.getBase64SizeKB(base64);
+          _selectedBackgroundImage = image;
+          _isBase64Background = false; // New image is a file, not base64
         });
       }
+    } catch (e) {
+      print('Error picking background image: $e');
+      _showError('Failed to pick image: ${e.toString()}');
+    }
+  }
+
+  // NEW: Fix base64 strings by uploading them to Storage
+  Future<String?> _fixBase64Image(String base64String, String folder) async {
+    try {
+      print('🔄 Converting base64 to Storage...');
+
+      // Check if it's really base64
+      if (!StorageService.isBase64Image(base64String)) {
+        print('❌ Not a valid base64 string');
+        return null;
+      }
+
+      // Upload using StorageService
+      final downloadUrl = await StorageService.uploadBase64Image(
+        base64String: base64String,
+        userId: _editedUser.uid!,
+        folder: folder,
+      );
+
+      if (downloadUrl != null) {
+        print('✅ Base64 converted to URL: $downloadUrl');
+      } else {
+        print('❌ Failed to convert base64');
+      }
+
+      return downloadUrl;
+    } catch (e) {
+      print('Error converting base64: $e');
+      return null;
     }
   }
 
   Future<void> _saveProfile() async {
-    if (_isLoading) return;
+    if (!mounted) return;
 
-    if (_firstNameController.text.trim().isEmpty) {
-      _showError('Please enter your first name');
+    if (_firstNameController.text.isEmpty || _lastNameController.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter your name')),
+      );
       return;
     }
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isUploading = true;
+      _uploadStatus = 'Saving changes...';
+    });
 
     try {
-      String? profileBase64 = widget.user.photoUrl;
-      String? backgroundBase64 = widget.user.backgroundUrl;
+      String? finalProfileUrl = _editedUser.photoUrl;
+      String? finalBackgroundUrl = _editedUser.backgroundUrl;
 
-      // Convert profile image to Base64 if selected
-      if (_profileImage != null) {
-        profileBase64 = await ImageService.fileToBase64(_profileImage!);
-        if (profileBase64 == null) {
-          throw Exception('Failed to process profile image');
-        }
+      // NEW: Fix existing base64 profile image
+      if (_isBase64Profile && _editedUser.photoUrl != null) {
+        if (!mounted) return;
+        setState(() => _uploadStatus = 'Processing profile image...');
 
-        // Check size again before saving
-        if (ImageService.getBase64SizeKB(profileBase64) > 900) {
-          throw Exception('Profile image is too large. Please choose a smaller image.');
-        }
-      }
+        final fixedUrl = await _fixBase64Image(
+            _editedUser.photoUrl!,
+            'profile_pictures'
+        );
 
-      // Convert background image to Base64 if selected
-      if (_backgroundImage != null) {
-        backgroundBase64 = await ImageService.fileToBase64(_backgroundImage!);
-        if (backgroundBase64 == null) {
-          throw Exception('Failed to process background image');
-        }
-
-        // Check size again before saving
-        if (ImageService.getBase64SizeKB(backgroundBase64) > 900) {
-          throw Exception('Background image is too large. Please choose a smaller image.');
+        if (fixedUrl != null) {
+          finalProfileUrl = fixedUrl;
+          print('✅ Fixed base64 profile image');
         }
       }
 
-      final updatedUser = widget.user.copyWith(
-        firstName: _firstNameController.text.trim(),
-        lastName: _lastNameController.text.trim(),
-        bio: _bioController.text.trim(),
-        photoUrl: profileBase64,
-        backgroundUrl: backgroundBase64,
+      // NEW: Fix existing base64 background image
+      if (_isBase64Background && _editedUser.backgroundUrl != null) {
+        if (!mounted) return;
+        setState(() => _uploadStatus = 'Processing background image...');
+
+        final fixedUrl = await _fixBase64Image(
+            _editedUser.backgroundUrl!,
+            'backgrounds'
+        );
+
+        if (fixedUrl != null) {
+          finalBackgroundUrl = fixedUrl;
+          print('✅ Fixed base64 background image');
+        }
+      }
+
+      // Upload NEW profile picture if selected
+      if (_selectedProfileImage != null) {
+        if (!mounted) return;
+        setState(() => _uploadStatus = 'Uploading profile picture...');
+
+        final profileUrl = await StorageService.uploadImage(
+          imageFile: _selectedProfileImage!,
+          userId: _editedUser.uid!,
+          folder: 'profile_pictures',
+        );
+
+        if (profileUrl != null) {
+          finalProfileUrl = profileUrl;
+          print('✅ Uploaded new profile image');
+        }
+      }
+
+      // Upload NEW background image if selected
+      if (_selectedBackgroundImage != null) {
+        if (!mounted) return;
+        setState(() => _uploadStatus = 'Uploading background image...');
+
+        final backgroundUrl = await StorageService.uploadImage(
+          imageFile: _selectedBackgroundImage!,
+          userId: _editedUser.uid!,
+          folder: 'backgrounds',
+        );
+
+        if (backgroundUrl != null) {
+          finalBackgroundUrl = backgroundUrl;
+          print('✅ Uploaded new background image');
+        }
+      }
+
+      // Update user info
+      _editedUser = _editedUser.copyWith(
+        firstName: _firstNameController.text,
+        lastName: _lastNameController.text,
+        bio: _bioController.text.isNotEmpty ? _bioController.text : null,
+        photoUrl: finalProfileUrl,
+        backgroundUrl: finalBackgroundUrl,
       );
 
-      await _userRepo.updateUser(updatedUser);
+      // Save to Firestore
+      await _userRepository.updateUser(_editedUser);
 
+      // Return updated user
       if (mounted) {
-        Navigator.pop(context, updatedUser);
-        _showSuccess('Profile updated successfully!');
+        Navigator.pop(context, _editedUser);
       }
+
     } catch (e) {
+      print('Error saving profile: $e');
       if (mounted) {
-        _showError('Failed to update profile: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: ${e.toString()}'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     } finally {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isUploading = false;
+          _uploadStatus = null;
+        });
       }
     }
   }
 
   void _showError(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
         backgroundColor: Colors.red,
-        duration: const Duration(seconds: 5),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
 
-  void _showSuccess(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: Colors.green,
-      ),
+  Widget _buildImagePreview(String? imageUrl, File? selectedFile, String label, VoidCallback onPick, bool isBase64) {
+    return Column(
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+          ),
+        ),
+
+        // NEW: Warning for base64 images
+        if (isBase64 && imageUrl != null && selectedFile == null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.orange.shade100,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              'Will be fixed',
+              style: TextStyle(
+                color: Colors.orange.shade800,
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+
+        const SizedBox(height: 4),
+
+        GestureDetector(
+          onTap: _isUploading ? null : onPick,
+          child: Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: Colors.grey.shade200,
+              border: Border.all(
+                color: _isUploading ? Colors.grey.shade400 : Colors.grey.shade300,
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Image
+                if (selectedFile != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.file(
+                      selectedFile,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) {
+                        return const Center(
+                          child: Icon(Icons.error, color: Colors.red),
+                        );
+                      },
+                    ),
+                  )
+                else if (imageUrl != null && imageUrl.isNotEmpty)
+                  _buildImageWidget(imageUrl, isBase64)
+                else
+                  const Center(
+                    child: Icon(Icons.add_a_photo, size: 40, color: Colors.grey),
+                  ),
+
+                // Overlay for clickability
+                if (!_isUploading)
+                  Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      color: Colors.black.withOpacity(0.3),
+                    ),
+                    child: const Center(
+                      child: Icon(Icons.edit, color: Colors.white, size: 24),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
+  }
+
+  // NEW: Build image widget with base64 support
+  Widget _buildImageWidget(String imageUrl, bool isBase64) {
+    if (isBase64) {
+      // Show placeholder for base64 images
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          color: Colors.orange.shade50,
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.warning, color: Colors.orange.shade600, size: 30),
+                const SizedBox(height: 8),
+                Text(
+                  'Base64',
+                  style: TextStyle(
+                    color: Colors.orange.shade800,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } else {
+      // Show network image for URLs
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.network(
+          imageUrl,
+          fit: BoxFit.cover,
+          loadingBuilder: (context, child, loadingProgress) {
+            if (loadingProgress == null) return child;
+            return Center(
+              child: CircularProgressIndicator(
+                value: loadingProgress.expectedTotalBytes != null
+                    ? loadingProgress.cumulativeBytesLoaded /
+                    loadingProgress.expectedTotalBytes!
+                    : null,
+              ),
+            );
+          },
+          errorBuilder: (context, error, stackTrace) {
+            return const Center(
+              child: Icon(Icons.broken_image, color: Colors.grey),
+            );
+          },
+        ),
+      );
+    }
   }
 
   @override
@@ -158,151 +406,190 @@ class _EditProfilePageState extends State<EditProfilePage> {
       appBar: AppBar(
         title: const Text('Edit Profile'),
         actions: [
-          _isLoading
-              ? const Padding(
-            padding: EdgeInsets.all(16.0),
-            child: CircularProgressIndicator(),
-          )
-              : IconButton(
-            icon: const Icon(Icons.save),
-            onPressed: _saveProfile,
+          IconButton(
+            icon: _isUploading
+                ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+                : const Icon(Icons.check),
+            onPressed: _isUploading ? null : _saveProfile,
+            tooltip: 'Save Changes',
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: _isUploading
+          ? Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            if (_uploadStatus != null)
+              Text(
+                _uploadStatus!,
+                style: const TextStyle(
+                  color: Colors.grey,
+                  fontSize: 16,
+                ),
+              ),
+          ],
+        ),
+      )
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Size warnings
-            if (_profileImageSizeKB != null && _profileImageSizeKB! > 500)
-              _buildSizeWarning('Profile image: ${_profileImageSizeKB!.toStringAsFixed(1)} KB'),
-
-            if (_backgroundImageSizeKB != null && _backgroundImageSizeKB! > 500)
-              _buildSizeWarning('Background image: ${_backgroundImageSizeKB!.toStringAsFixed(1)} KB'),
-
-            // Background Image
-            Stack(
-              children: [
-                GestureDetector(
-                  onTap: _pickBackgroundImage,
-                  child: Container(
-                    height: 200,
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      color: Colors.grey[300],
-                      image: _getBackgroundDecoration(),
-                    ),
-                    child: _hasBackgroundImage()
-                        ? null
-                        : const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.camera_alt, size: 50, color: Colors.grey),
-                        SizedBox(height: 8),
-                        Text('Tap to add background', style: TextStyle(color: Colors.grey)),
-                      ],
-                    ),
-                  ),
-                ),
-                if (_backgroundImage != null)
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: Colors.green,
-                        borderRadius: BorderRadius.circular(20),
+            // Profile images section
+            Center(
+              child: Column(
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildImagePreview(
+                        _editedUser.photoUrl,
+                        _selectedProfileImage,
+                        'Profile Picture',
+                        _pickProfileImage,
+                        _isBase64Profile,
                       ),
-                      child: const Icon(Icons.check, color: Colors.white, size: 20),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // Profile Image
-            Stack(
-              alignment: Alignment.bottomRight,
-              children: [
-                GestureDetector(
-                  onTap: _pickProfileImage,
-                  child: CircleAvatar(
-                    radius: 60,
-                    backgroundColor: Colors.grey[300],
-                    backgroundImage: _getProfileImage(),
-                    child: _hasProfileImage()
-                        ? null
-                        : const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.camera_alt, size: 40, color: Colors.grey),
-                        SizedBox(height: 4),
-                        Text('Add', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.blue,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 3),
-                  ),
-                  child: const Icon(
-                    Icons.camera_alt,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                ),
-                if (_profileImage != null)
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.green,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
+                      _buildImagePreview(
+                        _editedUser.backgroundUrl,
+                        _selectedBackgroundImage,
+                        'Background',
+                        _pickBackgroundImage,
+                        _isBase64Background,
                       ),
-                      child: const Icon(Icons.check, color: Colors.white, size: 16),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Tap to change images',
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 12,
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 20),
 
-            // Form Fields
-            TextField(
-              controller: _firstNameController,
-              decoration: const InputDecoration(
-                labelText: 'First Name',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.person),
+                  // NEW: Base64 warning
+                  if (_isBase64Profile || _isBase64Background)
+                    Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.info, color: Colors.orange.shade600, size: 16),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Base64 images will be converted to URLs',
+                            style: TextStyle(
+                              color: Colors.orange.shade800,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ),
+
+            const SizedBox(height: 24),
+            const Divider(),
             const SizedBox(height: 16),
-            TextField(
-              controller: _lastNameController,
-              decoration: const InputDecoration(
-                labelText: 'Last Name',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.person_outline),
+
+            // Name fields
+            Text(
+              'Personal Information',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Colors.grey.shade700,
               ),
             ),
+            const SizedBox(height: 12),
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _firstNameController,
+                    decoration: const InputDecoration(
+                      labelText: 'First Name *',
+                      border: OutlineInputBorder(),
+                      prefixIcon: Icon(Icons.person),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: TextField(
+                    controller: _lastNameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Last Name *',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
             const SizedBox(height: 16),
+
+            // Bio field
             TextField(
               controller: _bioController,
+              maxLines: 4,
+              maxLength: 200,
               decoration: const InputDecoration(
                 labelText: 'Bio',
                 border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.info),
                 hintText: 'Tell us about yourself...',
+                prefixIcon: Icon(Icons.description),
+                alignLabelWithHint: true,
               ),
-              maxLines: 3,
+            ),
+
+            const SizedBox(height: 32),
+
+            // Save button
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _saveProfile,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  backgroundColor: Theme.of(context).primaryColor,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text(
+                  'Save Changes',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
+            // Cancel button
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text(
+                  'Cancel',
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ),
             ),
           ],
         ),
@@ -310,65 +597,11 @@ class _EditProfilePageState extends State<EditProfilePage> {
     );
   }
 
-  Widget _buildSizeWarning(String message) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(8),
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Colors.orange[50],
-        border: Border.all(color: Colors.orange),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.warning, color: Colors.orange, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(color: Colors.orange, fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  bool _hasProfileImage() {
-    return _profileImage != null ||
-        (widget.user.photoUrl != null && widget.user.photoUrl!.isNotEmpty);
-  }
-
-  bool _hasBackgroundImage() {
-    return _backgroundImage != null ||
-        (widget.user.backgroundUrl != null && widget.user.backgroundUrl!.isNotEmpty);
-  }
-
-  ImageProvider? _getProfileImage() {
-    if (_profileImage != null) return FileImage(_profileImage!);
-    if (widget.user.photoUrl != null && widget.user.photoUrl!.isNotEmpty) {
-      return ImageService.base64ToMemoryImage(widget.user.photoUrl);
-    }
-    return null;
-  }
-
-  DecorationImage? _getBackgroundDecoration() {
-    if (_backgroundImage != null) {
-      return DecorationImage(
-        image: FileImage(_backgroundImage!),
-        fit: BoxFit.cover,
-      );
-    }
-    if (widget.user.backgroundUrl != null && widget.user.backgroundUrl!.isNotEmpty) {
-      final memoryImage = ImageService.base64ToMemoryImage(widget.user.backgroundUrl);
-      if (memoryImage != null) {
-        return DecorationImage(
-          image: memoryImage,
-          fit: BoxFit.cover,
-        );
-      }
-    }
-    return null;
+  @override
+  void dispose() {
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _bioController.dispose();
+    super.dispose();
   }
 }

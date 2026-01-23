@@ -49,10 +49,14 @@ class _LoginPageState extends State<LoginPage> {
 
       // Login successful - navigation handled by auth state listener
     } on FirebaseAuthException catch (e) {
+      debugPrint("login error ");
+      debugPrint(e.toString());
       setState(() {
         _errorMessage = _getErrorMessage(e.code);
       });
     } catch (e) {
+      debugPrint("login error 2");
+      debugPrint(e.toString());
       setState(() {
         _errorMessage = 'An error occurred. Please try again.';
       });
